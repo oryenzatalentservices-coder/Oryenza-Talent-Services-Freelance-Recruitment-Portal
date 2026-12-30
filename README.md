@@ -125,11 +125,7 @@ Located at [`backend/src/utils/cvParser.js`](backend/src/utils/cvParser.js):
 - **XAMPP** with **MySQL** running on `localhost:3306`
 
 ### 2. Configure Environment
-```bash
-cd backend
-copy .env.example .env
-```
-Update `JWT_SECRET` (and optionally add `GEMINI_API_KEY` for cloud Gemini AI CV parsing; leave blank to use built-in offline OCR).
+Place the `backend/.env` file shared privately by your team inside `backend/` (it is intentionally excluded from Git). Do not commit `.env` or real credentials to the repository.
 
 ### 3. Install Dependencies
 ```bash
@@ -180,13 +176,8 @@ The Express server (`backend/server.js`) automatically serves `frontend/dist` wi
 | Super Admin Dashboard | `http://localhost:5173/admin/dashboard` |
 | API Health Check | `http://localhost:5000/api/health` |
 
-### Local Development Accounts
-> For local testing only — change all passwords and `JWT_SECRET` before deploying to production.
-
-| Portal | Email | Password |
-|--------|-------|----------|
-| Super Admin | `admin@oryenza.in` | `Admin@123` |
-| Talent Partner (Employee) | `renishgangani09@gmail.com` | `Talent@123` |
+### Authentication & Environment Note
+Login credentials and environment variables (`backend/.env`) are managed and shared privately outside of GitHub.
 
 ---
 
