@@ -512,7 +512,7 @@ router.get('/stats', async (req, res) => {
   const activePartners = partners.filter(p => (p.accountStatus || 'Active') === 'Active').length;
   const pendingVerification = partners.filter(p => (p.verificationStatus || 'Verified') === 'Pending Verification').length;
   const activeJobs = jobs.filter(j => j.roleStatus === 'Active' || j.roleStatus === 'Published').length;
-  const inProcessApps = apps.filter(a => ['Oryenza Screening', 'TXO Screening', 'Company Screening', 'In-Process', 'Advanced Stage'].includes(a.status)).length;
+  const inProcessApps = apps.filter(a => ['Oryenza Screening', 'Company Screening', 'In-Process', 'Advanced Stage'].includes(a.status)).length;
   const closures = apps.filter(a => ['Successful Closure', 'Joined', 'Offer Accepted'].includes(a.status)).length;
 
   const totalEarnings = ledger.filter(l => l.status !== 'Rejected').reduce((s, l) => s + (Number(l.amount) || 0), 0);
@@ -522,7 +522,7 @@ router.get('/stats', async (req, res) => {
   // Funnel by status
   const funnelMap = {};
   apps.forEach(a => {
-    const key = a.status === 'TXO Screening' ? 'Oryenza Screening' : a.status === 'TXO Reject' ? 'Oryenza Reject' : a.status;
+    const key = a.status;
     funnelMap[key] = (funnelMap[key] || 0) + 1;
   });
   const applicationFunnel = Object.entries(funnelMap)
@@ -1108,7 +1108,7 @@ router.get('/jobs', (req, res) => {
       ...j,
       roleStatus: j.roleStatus || 'Active',
       applicantCount: jobApps.length,
-      screeningCount: jobApps.filter(a => ['Oryenza Screening', 'TXO Screening', 'Company Screening'].includes(a.status)).length,
+      screeningCount: jobApps.filter(a => ['Oryenza Screening', 'Company Screening'].includes(a.status)).length,
       inProcessCount: jobApps.filter(a => ['In-Process', 'Advanced Stage'].includes(a.status)).length,
       closureCount: jobApps.filter(a => ['Successful Closure', 'Joined', 'Offer Accepted'].includes(a.status)).length
     };
@@ -1117,29 +1117,108 @@ router.get('/jobs', (req, res) => {
   res.json({ success: true, count: jobsWithMetrics.length, jobs: jobsWithMetrics });
 });
 
+const parseListInput = (val, sep = '\n') => {
+  if (Array.isArray(val)) return val.map(s => String(s).trim()).filter(Boolean);
+  if (typeof val !== 'string') return [];
+  const regex = sep === ',' ? /,/g : /\r?\n/g;
+  return val.split(regex).map(s => s.trim()).filter(Boolean);
+};
+
+const buildDefaultCompanyQuestions = (job) => {
+  const cityList = String(job.location || '')
+    .replace(/\(.*?\)/g, '')
+    .split(/[,/|;]+/)
+    .map(s => s.trim())
+    .filter(s => s && !/^india$/i.test(s));
+  const locLabel = cityList.length > 0 ? cityList.join(', ') : 'the job location';
+  const workMode = job.workModel ? ` (${job.workModel})` : '';
+  const topSkills = Array.isArray(job.skills) && job.skills.length > 0
+    ? job.skills.slice(0, 3).join(', ')
+    : job.category || job.title;
+  const mandatoryItem = Array.isArray(job.reviewCriteria)
+    ? job.reviewCriteria.find(c => /mandatory/i.test(String(c)))
+    : '';
+  const mandatoryClean = mandatoryItem
+    ? String(mandatoryItem).replace(/^mandatory[^:]*:\s*/i, '').replace(/\.$/, '')
+    : '';
+
+  return [
+    `Which location do you prefer to work from: ${locLabel}${workMode}?`,
+    `How many years of hands-on experience do you have with ${topSkills}? Share one relevant project or achievement.`,
+    mandatoryClean
+      ? `Requirement check for ${job.company}: ${mandatoryClean}. Please confirm how the candidate meets this.`
+      : `Are you comfortable with ${job.noticePeriod || '30 days'} joining timeline and attending the final round in person (F2F) for ${job.company}?`,
+    `Anything else ${job.company}'s hiring team should know about this candidate?`
+  ];
+};
+
 router.post('/jobs', async (req, res) => {
   const store = readDb();
+  const positions = Number(req.body.positions) || 1;
+  const parsedSkills = parseListInput(req.body.skills, ',');
+  const parsedCriteria = parseListInput(req.body.reviewCriteria, '\n');
+  const parsedQuestions = parseListInput(req.body.prospectQuestions, '\n');
+  const companyName = req.body.company || 'Oryenza Client Enterprise';
+  const roleTitle = req.body.title || 'Senior Software Engineer';
+  const roleLoc = req.body.location || 'Surat, India';
+  const workModelVal = req.body.workModel || 'Hybrid';
+  const npVal = req.body.noticePeriod || '30 Days';
+  const catVal = req.body.category || 'Software & Technology';
+
   const newJob = {
     id: Date.now(),
-    title: req.body.title || 'Senior Software Engineer',
-    company: req.body.company || 'Oryenza Client Enterprise',
+    title: roleTitle,
+    company: companyName,
     department: req.body.department || '',
-    location: req.body.location || 'Surat / Bengaluru, India',
+    location: roleLoc,
+    candidatesFrom: req.body.candidatesFrom || 'Anywhere in India',
     yoe: req.body.yoe || '4 - 7 Years',
     formattedCtc: req.body.formattedCtc || '45 LPA',
-    positions: Number(req.body.positions) || 1,
-    category: req.body.category || 'Software & Technology',
-    workModel: req.body.workModel || 'Hybrid',
+    ctcConfidential: req.body.ctcConfidential === undefined ? true : Boolean(req.body.ctcConfidential),
+    positions,
+    applicationsReq: Number(req.body.applicationsReq) || Math.max(10, positions * 5),
+    activeRecruiters: Number(req.body.activeRecruiters) || 1,
+    roleActiveDays: Number(req.body.roleActiveDays) || 14,
+    sourcingActiveDate: req.body.sourcingActiveDate || new Date().toISOString().split('T')[0],
+    category: catVal,
+    roleLevel: req.body.roleLevel || '2.0',
+    workModel: workModelVal,
+    workingDays: req.body.workingDays || '5 Days',
     employmentType: req.body.employmentType || 'Full-Time',
     sourcingStatus: req.body.sourcingStatus || 'Priority Sourcing',
+    sourcingStatusNote: req.body.sourcingStatusNote || '',
     roleStatus: JOB_STATUSES.includes(req.body.roleStatus) ? req.body.roleStatus : 'Draft',
+    roleStatusNote: req.body.roleStatusNote || '',
     visibility: req.body.visibility || 'All Eligible Partners',
-    noticePeriod: req.body.noticePeriod || '30 Days',
+    noticePeriod: npVal,
     description: req.body.description || 'Enterprise role opened via Oryenza Super Admin Console.',
-    skills: Array.isArray(req.body.skills) ? req.body.skills : String(req.body.skills || '').split(',').map(s => s.trim()).filter(Boolean),
-    reviewCriteria: Array.isArray(req.body.reviewCriteria) ? req.body.reviewCriteria : String(req.body.reviewCriteria || '').split('\n').map(s => s.trim()).filter(Boolean),
-    prospectQuestions: Array.isArray(req.body.prospectQuestions) ? req.body.prospectQuestions : String(req.body.prospectQuestions || '').split('\n').map(s => s.trim()).filter(Boolean),
-    changeLog: [{ date: new Date().toISOString().split('T')[0], update: `Mandate created by Super Admin (${req.body.roleStatus || 'Draft'})` }],
+    about: req.body.about || req.body.description || '',
+    skills: parsedSkills,
+    reviewCriteria: parsedCriteria,
+    prospectQuestions: parsedQuestions.length > 0
+      ? parsedQuestions
+      : buildDefaultCompanyQuestions({
+          title: roleTitle,
+          company: companyName,
+          location: roleLoc,
+          workModel: workModelVal,
+          category: catVal,
+          skills: parsedSkills,
+          reviewCriteria: parsedCriteria,
+          noticePeriod: npVal
+        }),
+    interviewProcess: parseListInput(req.body.interviewProcess, '\n'),
+    sampleProfiles: parseListInput(req.body.sampleProfiles, '\n'),
+    preferredCompanies: parseListInput(req.body.preferredCompanies, ','),
+    companyInfo: typeof req.body.companyInfo === 'object' && req.body.companyInfo ? req.body.companyInfo : { industry: req.body.category || '' },
+    otherDetails: typeof req.body.otherDetails === 'object' && req.body.otherDetails ? req.body.otherDetails : { alternateRoleTitles: '', additionalInfo: '' },
+    changeLog: [{
+      date: new Date().toISOString().split('T')[0],
+      field: 'Mandate Created',
+      previousValue: '—',
+      newValue: `${req.body.roleStatus || 'Draft'} mandate opened by Super Admin`,
+      isNew: true
+    }],
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
@@ -1168,7 +1247,14 @@ router.post('/jobs/:id/duplicate', async (req, res) => {
     id: Date.now(),
     title: `${orig.title} (Copy)`,
     roleStatus: 'Draft',
-    changeLog: [{ date: new Date().toISOString().split('T')[0], update: `Duplicated from Job #${orig.id}` }],
+    sourcingActiveDate: new Date().toISOString().split('T')[0],
+    changeLog: [{
+      date: new Date().toISOString().split('T')[0],
+      field: 'Duplicated Mandate',
+      previousValue: `Job #${orig.id}`,
+      newValue: 'Created as Draft copy',
+      isNew: true
+    }],
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
@@ -1193,25 +1279,41 @@ router.put('/jobs/:id', async (req, res) => {
   const idx = (store.jobs || []).findIndex(j => Number(j.id) === id);
   if (idx === -1) return res.status(404).json({ success: false, error: 'Job mandate not found.' });
 
-  const before = { title: store.jobs[idx].title, roleStatus: store.jobs[idx].roleStatus, location: store.jobs[idx].location };
+  const existing = store.jobs[idx];
+  const before = { title: existing.title, roleStatus: existing.roleStatus, location: existing.location };
   const updates = { ...req.body, updatedAt: new Date().toISOString() };
-  if (updates.skills && !Array.isArray(updates.skills)) {
-    updates.skills = String(updates.skills).split(',').map(s => s.trim()).filter(Boolean);
+
+  if (updates.skills !== undefined) updates.skills = parseListInput(updates.skills, ',');
+  if (updates.reviewCriteria !== undefined) updates.reviewCriteria = parseListInput(updates.reviewCriteria, '\n');
+  if (updates.prospectQuestions !== undefined) updates.prospectQuestions = parseListInput(updates.prospectQuestions, '\n');
+  if (updates.interviewProcess !== undefined) updates.interviewProcess = parseListInput(updates.interviewProcess, '\n');
+  if (updates.sampleProfiles !== undefined) updates.sampleProfiles = parseListInput(updates.sampleProfiles, '\n');
+  if (updates.preferredCompanies !== undefined) updates.preferredCompanies = parseListInput(updates.preferredCompanies, ',');
+  if (updates.ctcConfidential !== undefined) updates.ctcConfidential = Boolean(updates.ctcConfidential);
+  if (updates.positions !== undefined) updates.positions = Number(updates.positions) || 1;
+  if (updates.applicationsReq !== undefined) updates.applicationsReq = Number(updates.applicationsReq) || 10;
+  if (updates.activeRecruiters !== undefined) updates.activeRecruiters = Number(updates.activeRecruiters) || 1;
+  if (updates.roleActiveDays !== undefined) updates.roleActiveDays = Number(updates.roleActiveDays) || 14;
+  if (updates.companyInfo && typeof updates.companyInfo === 'object') {
+    updates.companyInfo = { ...(existing.companyInfo || {}), ...updates.companyInfo };
   }
-  if (updates.reviewCriteria && !Array.isArray(updates.reviewCriteria)) {
-    updates.reviewCriteria = String(updates.reviewCriteria).split('\n').map(s => s.trim()).filter(Boolean);
-  }
-  if (updates.prospectQuestions && !Array.isArray(updates.prospectQuestions)) {
-    updates.prospectQuestions = String(updates.prospectQuestions).split('\n').map(s => s.trim()).filter(Boolean);
+  if (updates.otherDetails && typeof updates.otherDetails === 'object') {
+    updates.otherDetails = { ...(existing.otherDetails || {}), ...updates.otherDetails };
   }
 
+  const isStatusChange = updates.roleStatus && updates.roleStatus !== before.roleStatus;
+  const newLogEntry = {
+    date: new Date().toISOString().split('T')[0],
+    field: isStatusChange ? 'Role Status' : 'Mandate Details',
+    previousValue: isStatusChange ? before.roleStatus : 'Previous version',
+    newValue: isStatusChange ? updates.roleStatus : (req.body.reason || 'Updated by Super Admin'),
+    isNew: true
+  };
+
   store.jobs[idx] = {
-    ...store.jobs[idx],
+    ...existing,
     ...updates,
-    changeLog: [
-      { date: new Date().toISOString().split('T')[0], update: req.body.reason || (updates.roleStatus && updates.roleStatus !== before.roleStatus ? `Status changed: ${before.roleStatus} → ${updates.roleStatus}` : 'Job mandate updated by Super Admin') },
-      ...(store.jobs[idx].changeLog || [])
-    ]
+    changeLog: [newLogEntry, ...(existing.changeLog || [])]
   };
 
   logAudit(store, req, {

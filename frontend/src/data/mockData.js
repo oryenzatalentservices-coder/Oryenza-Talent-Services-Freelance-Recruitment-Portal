@@ -363,7 +363,7 @@ export const INITIAL_CANDIDATES = [
       oldInfo: "None",
       applicationsCount: 1,
       applications: [
-        { id: 1003, role: "Senior Enterprise Account Executive", company: "Razorpay Enterprise", status: "TXO Screening", comments: "Initial profile screening cleared by Oryenza." }
+        { id: 1003, role: "Senior Enterprise Account Executive", company: "Razorpay Enterprise", status: "Oryenza Screening", comments: "Initial profile screening cleared by Oryenza." }
       ]
     }
   }
@@ -399,7 +399,7 @@ export const INITIAL_APPLICATIONS = [
     detailsPanel: {
       statusHistory: [
         { stage: "Applied & Screened by Partner", date: "2026-11-10", note: "Passed all review criteria." },
-        { stage: "TXO Screening Approved", date: "2026-11-12", note: "Verified portfolio tokens & Figma experience." },
+        { stage: "Oryenza Screening Approved", date: "2026-11-12", note: "Verified portfolio tokens & Figma experience." },
         { stage: "Company Screening", date: "2026-11-14", note: "Shared with Navi design team." }
       ],
       jobChecks: {
@@ -501,7 +501,7 @@ export const INITIAL_APPLICATIONS = [
     roleAvailability: "30 Days",
     applicationDate: "2026-11-13",
     actionDate: "2026-11-14",
-    status: "TXO Screening", // One of the 12 PRS statuses
+    status: "Oryenza Screening", // One of the 12 PRS statuses
     round: "Talent Partner Phone Pre-Screen",
     currentCtc: "₹29 LPA",
     expectedCtc: "₹45 LPA",
@@ -515,7 +515,7 @@ export const INITIAL_APPLICATIONS = [
     detailsPanel: {
       statusHistory: [
         { stage: "Applied", date: "2026-11-13", note: "Profile submitted by Renish Gangani." },
-        { stage: "TXO Screening", date: "2026-11-14", note: "Checking quota numbers and BFSI enterprise contacts." }
+        { stage: "Oryenza Screening", date: "2026-11-14", note: "Checking quota numbers and BFSI enterprise contacts." }
       ],
       jobChecks: {
         domainMatch: "100% Match (Fintech B2B Sales)",

@@ -162,7 +162,7 @@ async function initDatabase() {
             a.jobId,
             a.jobTitle,
             a.company,
-            a.status || 'TXO Screening',
+            a.status || 'Oryenza Screening',
             a.roleAvailability || a.noticePeriod || '30 Days',
             a.applicationDate || '2026-11-14',
             a.resumeUrl || '',

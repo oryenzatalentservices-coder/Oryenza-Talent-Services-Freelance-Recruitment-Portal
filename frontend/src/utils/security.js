@@ -3,16 +3,25 @@
  * Implements input sanitization, file validation, CSRF simulation, and password policy checks.
  */
 
-// XSS Sanitizer: strips dangerous HTML tags and event handlers
-export function sanitizeInput(input) {
+// Decode legacy HTML entities back into readable plain text for React JSX
+export function decodeHtmlEntities(input) {
   if (typeof input !== 'string') return input;
   return input
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#x27;')
-    .replace(/\//g, '&#x2F;');
+    .replace(/&#x2F;/gi, '/')
+    .replace(/&#x27;/gi, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+// XSS Sanitizer: strips HTML tags/scripts while preserving readable punctuation (React JSX auto-escapes on render)
+export function sanitizeInput(input) {
+  if (typeof input !== 'string') return input;
+  return decodeHtmlEntities(input)
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<[^>]*>/g, '')
+    .trim();
 }
 
 // Strict File Upload Validation

@@ -116,10 +116,14 @@ export const api = {
     if (candidateData.resumeFile instanceof File) {
       const form = new FormData();
       Object.keys(candidateData).forEach(k => {
+        const val = candidateData[k];
+        if (val === undefined || val === null) return;
         if (k === 'resumeFile') {
-          form.append('resume', candidateData[k]);
+          form.append('resume', val);
+        } else if (typeof val === 'object') {
+          form.append(k, JSON.stringify(val));
         } else {
-          form.append(k, candidateData[k]);
+          form.append(k, val);
         }
       });
       return request('/applications', {
@@ -137,6 +141,11 @@ export const api = {
   updateApplicationStage: (id, stage, round) => request(`/applications/${id}/stage`, {
     method: 'PATCH',
     body: JSON.stringify({ stage, round })
+  }),
+
+  reviewAgainApplication: (id, formData) => request(`/applications/${id}/review-again`, {
+    method: 'POST',
+    body: formData
   }),
 
   // Leads

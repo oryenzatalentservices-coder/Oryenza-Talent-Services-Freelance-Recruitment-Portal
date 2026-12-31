@@ -24,6 +24,17 @@ const DB_CONFIG = {
 let pool = null;
 let isMySqlConnected = false;
 
+// Strip work-mode terms from location strings so Location holds city names only
+export function cleanCityLocation(raw = '') {
+  const modeRe = /\b(hybrid|remote|on[\s-]?site|in[\s-]?office|wfh|wfo|work\s*from\s*(home|office)|us\s*&\s*india\s*timezones?|timezones?)\b/gi;
+  return String(raw || '')
+    .replace(/\(([^)]*)\)/g, (m, inner) => (modeRe.test(inner) ? '' : m))
+    .split(/[,/|;]+/)
+    .map(p => p.replace(modeRe, '').replace(/\s+/g, ' ').trim())
+    .filter(p => p && !/^[-–—]+$/.test(p))
+    .join(', ');
+}
+
 // Safe JSON parser helper
 function safeJsonParse(val, fallback) {
   if (!val) return fallback;
@@ -80,7 +91,55 @@ async function syncFromMySql() {
   if (!pool) return;
   try {
     const [userRows] = await pool.query('SELECT * FROM users');
-    const [jobRows] = await pool.query('SELECT * FROM jobs');
+    const [jobRows] = await pool.query(`
+      SELECT j.*,
+             c.about AS comp_about,
+             c.industry AS comp_industry,
+             c.company_size AS comp_size,
+             c.company_type AS comp_type,
+             c.company_target AS comp_target,
+             c.funding_stage AS comp_funding_stage,
+             c.linkedin_url AS comp_linkedin,
+             c.website_url AS comp_website,
+             c.logo_url AS comp_logo
+      FROM jobs j
+      LEFT JOIN companies c ON j.company_id = c.id
+    `);
+    const [skillRows] = await pool.query('SELECT * FROM job_skills ORDER BY sort_order ASC, id ASC').catch(() => [[]]);
+    const [criteriaRows] = await pool.query('SELECT * FROM job_review_criteria ORDER BY sort_order ASC, id ASC').catch(() => [[]]);
+    const [changeLogRows] = await pool.query('SELECT * FROM job_change_logs ORDER BY id ASC').catch(() => [[]]);
+    const [pqRows] = await pool.query('SELECT * FROM job_prospect_questions ORDER BY sort_order ASC, id ASC').catch(() => [[]]);
+    const [roundRows] = await pool.query('SELECT * FROM job_interview_rounds ORDER BY round_number ASC, id ASC').catch(() => [[]]);
+    const [sampleRows] = await pool.query('SELECT * FROM job_sample_profiles ORDER BY sort_order ASC, id ASC').catch(() => [[]]);
+    const [prefCompRows] = await pool.query('SELECT * FROM job_preferred_companies ORDER BY sort_order ASC, id ASC').catch(() => [[]]);
+
+    const groupByJob = (rows) => {
+      const m = new Map();
+      for (const r of rows || []) {
+        const key = String(r.job_id);
+        if (!m.has(key)) m.set(key, []);
+        m.get(key).push(r);
+      }
+      return m;
+    };
+    const skillsByJob = groupByJob(skillRows);
+    const criteriaByJob = groupByJob(criteriaRows);
+    const logsByJob = groupByJob(changeLogRows);
+    const pqsByJob = groupByJob(pqRows);
+    const roundsByJob = groupByJob(roundRows);
+    const samplesByJob = groupByJob(sampleRows);
+    const prefCompsByJob = groupByJob(prefCompRows);
+
+    const toDateStr = (v) => {
+      if (!v) return null;
+      if (v instanceof Date) {
+        const y = v.getFullYear();
+        const m = String(v.getMonth() + 1).padStart(2, '0');
+        const d = String(v.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+      return String(v).split('T')[0];
+    };
     const [candidateRows] = await pool.query('SELECT * FROM candidates');
     const [appRows] = await pool.query('SELECT * FROM applications');
     const [leadRows] = await pool.query('SELECT * FROM leads');
@@ -113,32 +172,81 @@ async function syncFromMySql() {
         },
         walletBalance: u.wallet_balance || 84500
       })),
-      jobs: jobRows.map(j => ({
-        id: j.id,
-        title: j.title,
-        company: j.company,
-        location: j.location,
-        yoe: j.yoe,
-        minCtcNum: j.min_ctc_num,
-        maxCtcNum: j.max_ctc_num,
-        formattedCtc: j.formatted_ctc,
-        positions: j.positions,
-        category: j.category,
-        workModel: j.work_model,
-        sourcingStatus: j.sourcing_status,
-        roleStatus: j.role_status,
-        noticePeriod: j.notice_period,
-        description: j.description,
-        skills: safeJsonParse(j.skills, []),
-        reviewCriteria: safeJsonParse(j.review_criteria, []),
-        changeLog: safeJsonParse(j.change_log, []),
-        prospectQuestions: safeJsonParse(j.prospect_questions, []),
-        interviewProcess: safeJsonParse(j.interview_process, []),
-        sampleProfiles: safeJsonParse(j.sample_profiles, []),
-        preferredCompanies: safeJsonParse(j.preferred_companies, []),
-        companyInfo: safeJsonParse(j.company_info, {}),
-        otherDetails: safeJsonParse(j.other_details, {})
-      })),
+      jobs: jobRows.map(j => {
+        const key = String(j.id);
+        const relSkills = (skillsByJob.get(key) || []).map(r => r.skill_name);
+        const relCriteria = (criteriaByJob.get(key) || []).map(r => (r.label ? `${r.label}: ${r.description}` : r.description));
+        const relLogs = (logsByJob.get(key) || []).map(r => ({
+          date: r.change_date,
+          field: r.field_name,
+          previousValue: r.previous_value || '—',
+          newValue: r.new_value,
+          isNew: Boolean(r.is_new)
+        }));
+        const relPqs = (pqsByJob.get(key) || []).map(r => r.question_text);
+        const relRounds = (roundsByJob.get(key) || []).map(r => r.round_text);
+        const relSamples = (samplesByJob.get(key) || []).map(r => r.profile_summary);
+        const relPrefComps = (prefCompsByJob.get(key) || []).map(r => r.company_name);
+
+        const legacyCi = safeJsonParse(j.company_info, {});
+        const legacyOd = safeJsonParse(j.other_details, {});
+
+        return {
+          id: j.id,
+          companyId: j.company_id || null,
+          title: j.title,
+          company: j.company,
+          companyLogo: j.comp_logo || '',
+          department: j.department || '',
+          location: cleanCityLocation(j.location) || j.location,
+          candidatesFrom: j.candidates_from || 'Anywhere in India',
+          yoe: j.yoe,
+          minCtcNum: j.min_ctc_num,
+          maxCtcNum: j.max_ctc_num,
+          formattedCtc: j.formatted_ctc,
+          ctcConfidential: j.ctc_confidential === undefined || j.ctc_confidential === null ? true : Boolean(j.ctc_confidential),
+          positions: j.positions,
+          applicationsReq: j.applications_req || Math.max(10, (Number(j.positions) || 1) * 5),
+          activeRecruiters: j.active_recruiters ?? 1,
+          roleActiveDays: j.role_active_days ?? 14,
+          sourcingActiveDate: toDateStr(j.sourcing_active_date) || toDateStr(j.created_at),
+          category: j.category,
+          roleLevel: j.role_level || '2.0',
+          workModel: j.work_model,
+          workingDays: j.working_days || '5 Days',
+          employmentType: j.employment_type || 'Full-Time',
+          sourcingStatus: j.sourcing_status,
+          sourcingStatusNote: j.sourcing_status_note || '',
+          roleStatus: j.role_status,
+          roleStatusNote: j.role_status_note || '',
+          visibility: j.visibility || 'All Eligible Partners',
+          noticePeriod: j.notice_period,
+          description: j.description,
+          about: j.comp_about || j.description,
+          skills: relSkills.length ? relSkills : safeJsonParse(j.skills, []),
+          reviewCriteria: relCriteria.length ? relCriteria : safeJsonParse(j.review_criteria, []),
+          changeLog: relLogs.length ? relLogs : safeJsonParse(j.change_log, []),
+          prospectQuestions: relPqs.length ? relPqs : safeJsonParse(j.prospect_questions, []),
+          interviewProcess: relRounds.length ? relRounds : safeJsonParse(j.interview_process, []),
+          sampleProfiles: relSamples.length ? relSamples : safeJsonParse(j.sample_profiles, []),
+          preferredCompanies: relPrefComps.length ? relPrefComps : safeJsonParse(j.preferred_companies, []),
+          companyInfo: {
+            industry: j.comp_industry || legacyCi.industry || j.category || '',
+            size: j.comp_size || legacyCi.size || '',
+            type: j.comp_type || legacyCi.type || '',
+            target: j.comp_target || legacyCi.target || '',
+            fundingStage: j.comp_funding_stage || legacyCi.fundingStage || '',
+            linkedin: j.comp_linkedin || legacyCi.linkedin || '',
+            website: j.comp_website || legacyCi.website || ''
+          },
+          otherDetails: {
+            alternateRoleTitles: j.alternate_role_titles ?? legacyOd.alternateRoleTitles ?? '',
+            additionalInfo: j.additional_info ?? legacyOd.additionalInfo ?? ''
+          },
+          createdAt: j.created_at,
+          updatedAt: j.updated_at
+        };
+      }),
       candidates: candidateRows.map(c => ({
         id: c.id,
         name: c.name,
@@ -171,6 +279,10 @@ async function syncFromMySql() {
         candidatePhone: a.candidate_phone,
         candidateLevel: a.candidate_level,
         appliedByYou: Boolean(a.applied_by_you),
+        submittedByUserId: a.submitted_by_user_id || '',
+        submittedByEmail: a.submitted_by_email || '',
+        submittedByName: a.submitted_by_name || '',
+        appliedBy: a.submitted_by_name || '',
         jobId: a.job_id,
         jobTitle: a.job_title,
         company: a.company,
@@ -265,9 +377,9 @@ export async function persistToMySql(table, record, idField = 'id') {
   try {
     if (table === 'applications') {
       await pool.query(
-        `INSERT INTO applications (id, candidate_id, candidate_name, candidate_email, candidate_phone, candidate_level, applied_by_you, job_id, job_title, company, status, role_availability, application_date, resume_url, has_wrong_info, notes, status_history, job_checks, candidate_qa, money_info)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE status = VALUES(status), notes = VALUES(notes), status_history = VALUES(status_history)`,
+        `INSERT INTO applications (id, candidate_id, candidate_name, candidate_email, candidate_phone, candidate_level, applied_by_you, submitted_by_user_id, submitted_by_email, submitted_by_name, job_id, job_title, company, status, role_availability, application_date, resume_url, has_wrong_info, notes, status_history, job_checks, candidate_qa, money_info)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE status = VALUES(status), notes = VALUES(notes), status_history = VALUES(status_history), resume_url = VALUES(resume_url), candidate_qa = VALUES(candidate_qa), money_info = VALUES(money_info), has_wrong_info = VALUES(has_wrong_info), job_checks = VALUES(job_checks), submitted_by_user_id = COALESCE(VALUES(submitted_by_user_id), submitted_by_user_id), submitted_by_email = COALESCE(VALUES(submitted_by_email), submitted_by_email), submitted_by_name = COALESCE(VALUES(submitted_by_name), submitted_by_name)`,
         [
           record.id,
           String(record.candidateId || record.id),
@@ -276,10 +388,13 @@ export async function persistToMySql(table, record, idField = 'id') {
           record.candidatePhone || '',
           record.candidateLevel || 'Senior / L4',
           record.appliedByYou ? 1 : 0,
+          record.submittedByUserId || null,
+          record.submittedByEmail || null,
+          record.submittedByName || null,
           record.jobId,
           record.jobTitle,
           record.company,
-          record.status || 'TXO Screening',
+          record.status || 'Oryenza Screening',
           record.roleAvailability || record.noticePeriod || '30 Days',
           record.applicationDate || new Date().toISOString().split('T')[0],
           record.resumeUrl || '',
@@ -358,40 +473,211 @@ export async function removeUser(userId) {
   }
 }
 
+function splitCriterionForDb(str) {
+  const s = String(str || '').trim();
+  const idx = s.indexOf(':');
+  if (idx > 0 && idx < 48) {
+    return { label: s.slice(0, idx).trim(), description: s.slice(idx + 1).trim() };
+  }
+  return { label: null, description: s };
+}
+
 export async function persistJob(job) {
   if (!pool || !isMySqlConnected) return;
   try {
+    const ci = job.companyInfo || {};
+    const od = job.otherDetails || {};
+    const skills = Array.isArray(job.skills) ? job.skills : [];
+    const criteria = Array.isArray(job.reviewCriteria) ? job.reviewCriteria : [];
+    const logs = Array.isArray(job.changeLog) ? job.changeLog : [];
+    const pqs = Array.isArray(job.prospectQuestions) ? job.prospectQuestions : [];
+    const rounds = Array.isArray(job.interviewProcess) ? job.interviewProcess : [];
+    const samples = Array.isArray(job.sampleProfiles) ? job.sampleProfiles : [];
+    const prefComps = Array.isArray(job.preferredCompanies) ? job.preferredCompanies : [];
+
+    // 1. Upsert master company row
+    let companyId = job.companyId || null;
+    if (job.company) {
+      await pool.query(
+        `INSERT INTO companies (name, about, industry, company_size, company_type, company_target, funding_stage, linkedin_url, website_url)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           about = COALESCE(NULLIF(VALUES(about), ''), about),
+           industry = COALESCE(NULLIF(VALUES(industry), ''), industry),
+           company_size = COALESCE(NULLIF(VALUES(company_size), ''), company_size),
+           company_type = COALESCE(NULLIF(VALUES(company_type), ''), company_type),
+           company_target = COALESCE(NULLIF(VALUES(company_target), ''), company_target),
+           funding_stage = COALESCE(NULLIF(VALUES(funding_stage), ''), funding_stage),
+           linkedin_url = COALESCE(NULLIF(VALUES(linkedin_url), ''), linkedin_url),
+           website_url = COALESCE(NULLIF(VALUES(website_url), ''), website_url)`,
+        [
+          job.company,
+          job.about || job.description || null,
+          ci.industry || job.category || null,
+          ci.size || null,
+          ci.type || null,
+          ci.target || null,
+          ci.fundingStage || null,
+          ci.linkedin || null,
+          ci.website || null
+        ]
+      );
+      const [[compRow]] = await pool.query('SELECT id FROM companies WHERE name = ?', [job.company]);
+      companyId = compRow?.id || null;
+    }
+
+    // 2. Upsert `jobs` row with ALL v2 typed columns + legacy JSON mirrors
     await pool.query(
-      `INSERT INTO jobs (id, title, company, location, yoe, min_ctc_num, max_ctc_num, formatted_ctc, positions, category, work_model, sourcing_status, role_status, notice_period, description, skills, review_criteria, change_log, prospect_questions, interview_process, sample_profiles, preferred_companies, company_info, other_details)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE title = VALUES(title), company = VALUES(company), location = VALUES(location), yoe = VALUES(yoe), min_ctc_num = VALUES(min_ctc_num), max_ctc_num = VALUES(max_ctc_num), formatted_ctc = VALUES(formatted_ctc), positions = VALUES(positions), category = VALUES(category), work_model = VALUES(work_model), sourcing_status = VALUES(sourcing_status), role_status = VALUES(role_status), notice_period = VALUES(notice_period), description = VALUES(description), skills = VALUES(skills)`,
+      `INSERT INTO jobs (
+         id, company_id, title, company, department, location, candidates_from,
+         yoe, min_ctc_num, max_ctc_num, formatted_ctc, ctc_confidential,
+         positions, applications_req, active_recruiters, role_active_days, sourcing_active_date,
+         category, role_level, work_model, working_days, employment_type,
+         sourcing_status, sourcing_status_note, role_status, role_status_note, visibility,
+         notice_period, description, alternate_role_titles, additional_info,
+         skills, review_criteria, change_log, prospect_questions, interview_process, sample_profiles, preferred_companies, company_info, other_details
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         company_id = VALUES(company_id),
+         title = VALUES(title),
+         company = VALUES(company),
+         department = VALUES(department),
+         location = VALUES(location),
+         candidates_from = VALUES(candidates_from),
+         yoe = VALUES(yoe),
+         min_ctc_num = VALUES(min_ctc_num),
+         max_ctc_num = VALUES(max_ctc_num),
+         formatted_ctc = VALUES(formatted_ctc),
+         ctc_confidential = VALUES(ctc_confidential),
+         positions = VALUES(positions),
+         applications_req = VALUES(applications_req),
+         active_recruiters = VALUES(active_recruiters),
+         role_active_days = VALUES(role_active_days),
+         sourcing_active_date = VALUES(sourcing_active_date),
+         category = VALUES(category),
+         role_level = VALUES(role_level),
+         work_model = VALUES(work_model),
+         working_days = VALUES(working_days),
+         employment_type = VALUES(employment_type),
+         sourcing_status = VALUES(sourcing_status),
+         sourcing_status_note = VALUES(sourcing_status_note),
+         role_status = VALUES(role_status),
+         role_status_note = VALUES(role_status_note),
+         visibility = VALUES(visibility),
+         notice_period = VALUES(notice_period),
+         description = VALUES(description),
+         alternate_role_titles = VALUES(alternate_role_titles),
+         additional_info = VALUES(additional_info),
+         skills = VALUES(skills),
+         review_criteria = VALUES(review_criteria),
+         change_log = VALUES(change_log),
+         prospect_questions = VALUES(prospect_questions),
+         interview_process = VALUES(interview_process),
+         sample_profiles = VALUES(sample_profiles),
+         preferred_companies = VALUES(preferred_companies),
+         company_info = VALUES(company_info),
+         other_details = VALUES(other_details)`,
       [
         String(job.id),
+        companyId,
         job.title,
         job.company,
-        job.location,
+        job.department || null,
+        cleanCityLocation(job.location) || job.location,
+        job.candidatesFrom || 'Anywhere in India',
         job.yoe || '3-6 Years',
         Number(job.minCtcNum) || 0,
         Number(job.maxCtcNum) || 0,
         job.formattedCtc || '₹15 - 25 LPA',
+        job.ctcConfidential === false ? 0 : 1,
         Number(job.positions) || 1,
-        job.category || 'Engineering',
-        job.workModel || 'On-site',
-        job.sourcingStatus || 'Active Sourcing',
+        Number(job.applicationsReq) || Math.max(10, (Number(job.positions) || 1) * 5),
+        Number(job.activeRecruiters) || 1,
+        Number(job.roleActiveDays) || 14,
+        job.sourcingActiveDate || new Date().toISOString().split('T')[0],
+        job.category || 'Software & Technology',
+        job.roleLevel || '2.0',
+        job.workModel || 'Hybrid',
+        job.workingDays || '5 Days',
+        job.employmentType || 'Full-Time',
+        job.sourcingStatus || 'Priority Sourcing',
+        job.sourcingStatusNote || null,
         job.roleStatus || 'Active',
-        job.noticePeriod || 'Immediate to 30 Days',
+        job.roleStatusNote || null,
+        job.visibility || 'All Eligible Partners',
+        job.noticePeriod || '30 Days',
         job.description || '',
-        JSON.stringify(job.skills || []),
-        JSON.stringify(job.reviewCriteria || []),
-        JSON.stringify(job.changeLog || []),
-        JSON.stringify(job.prospectQuestions || []),
-        JSON.stringify(job.interviewProcess || []),
-        JSON.stringify(job.sampleProfiles || []),
-        JSON.stringify(job.preferredCompanies || []),
-        JSON.stringify(job.companyInfo || {}),
-        JSON.stringify(job.otherDetails || {})
+        od.alternateRoleTitles || null,
+        od.additionalInfo || null,
+        JSON.stringify(skills),
+        JSON.stringify(criteria),
+        JSON.stringify(logs),
+        JSON.stringify(pqs),
+        JSON.stringify(rounds),
+        JSON.stringify(samples),
+        JSON.stringify(prefComps),
+        JSON.stringify(ci),
+        JSON.stringify(od)
       ]
     );
+
+    // 3. Sync normalized child tables
+    const jobId = String(job.id);
+    await pool.query('DELETE FROM job_skills WHERE job_id = ?', [jobId]);
+    for (let i = 0; i < skills.length; i++) {
+      if (String(skills[i] || '').trim()) {
+        await pool.query('INSERT INTO job_skills (job_id, skill_name, sort_order) VALUES (?, ?, ?)', [jobId, String(skills[i]).trim(), i]);
+      }
+    }
+
+    await pool.query('DELETE FROM job_review_criteria WHERE job_id = ?', [jobId]);
+    for (let i = 0; i < criteria.length; i++) {
+      const { label, description } = splitCriterionForDb(criteria[i]);
+      if (description) {
+        await pool.query('INSERT INTO job_review_criteria (job_id, label, description, sort_order) VALUES (?, ?, ?, ?)', [jobId, label, description, i]);
+      }
+    }
+
+    await pool.query('DELETE FROM job_change_logs WHERE job_id = ?', [jobId]);
+    for (const cl of logs) {
+      if (typeof cl === 'string') {
+        await pool.query('INSERT INTO job_change_logs (job_id, change_date, field_name, previous_value, new_value, is_new) VALUES (?, ?, ?, ?, ?, 1)', [jobId, new Date().toISOString().split('T')[0], 'Role Update', '—', cl]);
+      } else if (cl) {
+        await pool.query(
+          'INSERT INTO job_change_logs (job_id, change_date, field_name, previous_value, new_value, is_new) VALUES (?, ?, ?, ?, ?, ?)',
+          [jobId, cl.date || new Date().toISOString().split('T')[0], cl.field || 'Role Update', cl.previousValue || '—', cl.newValue || cl.update || '', cl.isNew === false ? 0 : 1]
+        );
+      }
+    }
+
+    await pool.query('DELETE FROM job_prospect_questions WHERE job_id = ?', [jobId]);
+    for (let i = 0; i < pqs.length; i++) {
+      if (String(pqs[i] || '').trim()) {
+        await pool.query('INSERT INTO job_prospect_questions (job_id, question_text, is_required, sort_order) VALUES (?, ?, 1, ?)', [jobId, String(pqs[i]).trim(), i]);
+      }
+    }
+
+    await pool.query('DELETE FROM job_interview_rounds WHERE job_id = ?', [jobId]);
+    for (let i = 0; i < rounds.length; i++) {
+      if (String(rounds[i] || '').trim()) {
+        await pool.query('INSERT INTO job_interview_rounds (job_id, round_number, round_text) VALUES (?, ?, ?)', [jobId, i + 1, String(rounds[i]).trim()]);
+      }
+    }
+
+    await pool.query('DELETE FROM job_sample_profiles WHERE job_id = ?', [jobId]);
+    for (let i = 0; i < samples.length; i++) {
+      if (String(samples[i] || '').trim()) {
+        await pool.query('INSERT INTO job_sample_profiles (job_id, profile_summary, sort_order) VALUES (?, ?, ?)', [jobId, String(samples[i]).trim(), i]);
+      }
+    }
+
+    await pool.query('DELETE FROM job_preferred_companies WHERE job_id = ?', [jobId]);
+    for (let i = 0; i < prefComps.length; i++) {
+      if (String(prefComps[i] || '').trim()) {
+        await pool.query('INSERT INTO job_preferred_companies (job_id, company_name, sort_order) VALUES (?, ?, ?)', [jobId, String(prefComps[i]).trim(), i]);
+      }
+    }
   } catch (err) {
     console.error('persistJob error:', err.message);
   }
@@ -511,7 +797,7 @@ export async function syncApplicationsIntoCandidates(store) {
       jobId: app.jobId,
       role: app.jobTitle || 'Role',
       company: app.company || 'Company',
-      status: app.status || app.stage || 'TXO Screening',
+      status: app.status || app.stage || 'Oryenza Screening',
       date: app.applicationDate || app.appliedDate || new Date().toISOString().split('T')[0],
       comments: app.notes || ''
     };

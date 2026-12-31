@@ -62,7 +62,7 @@ export default function Sidebar({ pinned = false, setPinned }) {
       label: 'Jobs / Opportunities',
       to: '/tp/jobs',
       icon: Briefcase,
-      badge: `${jobs?.length || 4} Live`
+      badge: `${jobs?.length ?? 0} Live`
     },
     {
       label: 'Candidate Database',
@@ -74,7 +74,7 @@ export default function Sidebar({ pinned = false, setPinned }) {
       label: 'My Applications',
       to: '/tp/applications',
       icon: Users,
-      badge: `${applications?.length || 4}`
+      badge: `${applications?.length ?? 0}`
     },
     {
       label: 'Refer Client',

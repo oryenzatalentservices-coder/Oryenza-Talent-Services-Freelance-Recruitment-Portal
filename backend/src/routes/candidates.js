@@ -3,6 +3,7 @@ import fs from 'fs';
 import { readDb, writeDb, persistCandidate } from '../db.js';
 import { uploadResume } from '../middleware/upload.js';
 import { parseCvFile } from '../utils/cvParser.js';
+import { authenticate, isOwnedByUser } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -124,11 +125,15 @@ export function enrichCandidatesWithApps(candidates = [], applications = []) {
   });
 }
 
-// GET /api/candidates — Fetch all candidates (for Employee / User panel & sync)
-router.get('/', (req, res) => {
+// GET /api/candidates — All candidates visible to authenticated workers; linked applications scoped strictly to logged-in worker (Admin sees all)
+router.get('/', authenticate, (req, res) => {
   const { search = '', domain = 'All', location = 'All', source = 'All' } = req.query;
   const store = readDb();
-  let candidates = enrichCandidatesWithApps([...(store.candidates || [])], store.applications || []);
+  const isAdmin = req.user.role === 'admin';
+  const visibleApps = isAdmin
+    ? (store.applications || [])
+    : (store.applications || []).filter(a => isOwnedByUser(a, req.user));
+  let candidates = enrichCandidatesWithApps([...(store.candidates || [])], visibleApps);
 
   if (search) {
     const q = search.toLowerCase();
@@ -198,8 +203,8 @@ router.post('/public', (req, res) => {
   });
 });
 
-// PUT /api/candidates/:id — Update candidate profile from Employee panel
-router.put('/:id', async (req, res) => {
+// PUT /api/candidates/:id — Update candidate profile (requires authenticated user)
+router.put('/:id', authenticate, async (req, res) => {
   const store = readDb();
   const id = String(req.params.id);
   const idx = (store.candidates || []).findIndex(c => String(c.id) === id);

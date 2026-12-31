@@ -105,7 +105,7 @@ export default function App() {
               <Route path="account/security" element={<LoginSecurity />} />
             </Route>
 
-            {/* Direct Talent Partner route aliases matching TalentXO URLs */}
+            {/* Direct Talent Partner route aliases */}
             <Route path="/talent-partner" element={<DashboardLayout />}>
               <Route index element={<Navigate to="/tp/dashboard" replace />} />
               <Route path="candidate" element={<Candidates />} />

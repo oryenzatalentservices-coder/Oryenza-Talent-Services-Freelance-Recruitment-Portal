@@ -89,10 +89,13 @@ CREATE TABLE IF NOT EXISTS `applications` (
   `candidate_phone` VARCHAR(50),
   `candidate_level` VARCHAR(50) DEFAULT 'Senior / L4',
   `applied_by_you` BOOLEAN DEFAULT TRUE,
+  `submitted_by_user_id` VARCHAR(64) NULL,
+  `submitted_by_email` VARCHAR(255) NULL,
+  `submitted_by_name` VARCHAR(255) NULL,
   `job_id` INT NOT NULL,
   `job_title` VARCHAR(255) NOT NULL,
   `company` VARCHAR(255) NOT NULL,
-  `status` VARCHAR(100) DEFAULT 'TXO Screening',
+  `status` VARCHAR(100) DEFAULT 'Oryenza Screening',
   `role_availability` VARCHAR(50),
   `application_date` VARCHAR(50),
   `resume_url` VARCHAR(500),
@@ -103,7 +106,9 @@ CREATE TABLE IF NOT EXISTS `applications` (
   `candidate_qa` JSON,
   `money_info` JSON,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX `idx_apps_submitted_by_user` (`submitted_by_user_id`),
+  INDEX `idx_apps_submitted_by_email` (`submitted_by_email`)
 ) ENGINE=InnoDB AUTO_INCREMENT=1001 DEFAULT CHARSET=utf8mb4;
 
 -- 5. Client Leads Table

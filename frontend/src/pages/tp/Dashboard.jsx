@@ -24,7 +24,7 @@ export default function Dashboard() {
   const [activeTab, setActiveTab] = useState('jobs'); // 'jobs' or 'clients'
 
   // Jobs statistics retained per PRS 2.1.2
-  const activeRolesCount = jobs?.length || 4;
+  const activeRolesCount = jobs?.length ?? 0;
   const openPositionsCount = jobs?.reduce((sum, j) => sum + (j.positions || 1), 0) || 8;
   const totalCtcOfRoles = "₹42.8 Cr";
   const highestCtc = "1.1 Cr";
@@ -59,9 +59,9 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* TalentXO Performance Card & Closure Money Information (PRS 2.1.2) */}
+      {/* Oryenza Performance Card & Closure Money Information (PRS 2.1.2) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* TalentXO Performance Card */}
+        {/* Oryenza Performance Card */}
         <div className="lg:col-span-2 p-6 rounded-3xl bg-gradient-to-r from-[#15181e] via-[#1f242d] to-[#15181e] text-white shadow-xl relative overflow-hidden flex flex-col justify-between">
           <div className="space-y-3 relative z-10">
             <div className="flex items-center justify-between">
@@ -77,7 +77,7 @@ export default function Dashboard() {
               <div>
                 <span className="text-xs text-slate-400 block font-medium">Submissions</span>
                 <span className="text-2xl font-black text-white font-mono mt-0.5 block">
-                  {applications?.length || 4}
+                  {applications?.length ?? 0}
                 </span>
                 <span className="text-[10px] text-slate-400">Total verified</span>
               </div>
@@ -200,7 +200,7 @@ export default function Dashboard() {
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                 }`}
               >
-                Live Jobs ({jobs?.length || 4})
+                Live Jobs ({jobs?.length ?? 0})
               </button>
               <button
                 onClick={() => setActiveTab('clients')}

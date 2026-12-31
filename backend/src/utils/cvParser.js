@@ -85,12 +85,22 @@ const RESUME_JSON_SCHEMA = {
     name: { type: 'string', description: 'Candidate full name as printed on the resume' },
     email: { type: 'string', description: 'Candidate primary email address in lowercase' },
     phone: { type: 'string', description: 'Candidate primary contact number including country code if present (e.g. +91 9876543210)' },
+    alternatePhone: { type: 'string', description: 'Second/alternate contact phone number if present in the resume, otherwise empty string' },
+    pincode: { type: 'string', description: '6-digit Indian postal pincode if mentioned in the address, otherwise empty string' },
     headline: { type: 'string', description: 'Current or most recent job title / target role' },
     currentCompany: { type: 'string', description: 'Most recent employer or company name' },
-    experience: { type: 'string', description: 'Total years of experience as a number string (e.g. "5" or "6.5")' },
+    experience: { type: 'string', description: 'Total years of experience as a number string (e.g. "5" or "8")' },
+    experienceMonths: { type: 'string', description: 'Additional months of experience beyond full years (0 to 11), excluding internships' },
     location: { type: 'string', description: 'City and State of candidate (e.g. "Surat, Gujarat")' },
     skills: { type: 'array', items: { type: 'string' }, description: 'Key technical and professional skills' },
     linkedInUrl: { type: 'string', description: 'LinkedIn profile URL if present' },
+    currentCtc: { type: 'string', description: 'Current annual total CTC in INR digits if mentioned on resume (e.g. "600000"), otherwise empty string' },
+    fixedCtc: { type: 'string', description: 'Current fixed annual CTC in INR digits if mentioned, otherwise empty string' },
+    variableCtc: { type: 'string', description: 'Current variable/bonus CTC in INR digits if mentioned, otherwise empty string' },
+    expectedCtc: { type: 'string', description: 'Expected annual CTC in INR digits if mentioned, otherwise empty string' },
+    hasEsops: { type: 'boolean', description: 'True if resume mentions ESOPs or equity compensation' },
+    currentlyWorking: { type: 'boolean', description: 'True if candidate is currently employed (has a Present/Current role)' },
+    noticePeriod: { type: 'string', description: 'Official notice period if mentioned (e.g. "Immediate", "15 days", "30 days", "60 days", "90 days")' },
     domain: { type: 'string', description: 'Best matching job domain' },
     summary: { type: 'string', description: 'Concise 1-2 sentence career summary' }
   },
@@ -102,7 +112,7 @@ async function parseWithGemini(filePath, originalName = '', extractedText = '') 
   if (!apiKey) return null;
 
   const ext = path.extname(originalName || filePath).toLowerCase();
-  const prompt = 'Extract candidate details accurately from this resume/CV. Carefully read the name, email address, contact phone number (with country code if shown), current/recent role, current company, total years of experience, city/location, key skills, LinkedIn URL, job domain, and a short summary. Return empty strings for any field not present in the resume.';
+  const prompt = 'Extract candidate details accurately from this resume/CV. Carefully read the name, email address, primary contact phone number, alternate/secondary phone number (if any), 6-digit Indian postal pincode (if present in address), current/recent role, current company, total years of experience, city and state location, key skills, LinkedIn URL, job domain, and a short summary. Return empty strings for any field not present in the resume.';
 
   try {
     const ai = new GoogleGenAI({ apiKey });
@@ -142,12 +152,22 @@ async function parseWithGemini(filePath, originalName = '', extractedText = '') 
       name: data.name ? titleCaseName(data.name) : '',
       email: String(data.email || '').trim().toLowerCase(),
       phone: String(data.phone || '').trim(),
+      alternatePhone: String(data.alternatePhone || '').trim(),
+      pincode: String(data.pincode || '').replace(/\D/g, '').slice(0, 6),
       headline: String(data.headline || '').trim(),
       currentCompany: String(data.currentCompany || '').trim(),
       experience: String(data.experience || '').replace(/[^\d.]/g, ''),
+      experienceMonths: String(data.experienceMonths || '0').replace(/[^\d]/g, ''),
       location: String(data.location || '').trim(),
       skills: Array.isArray(data.skills) ? data.skills.map(s => String(s).trim()).filter(Boolean).slice(0, 14) : [],
       linkedInUrl: String(data.linkedInUrl || '').trim(),
+      currentCtc: String(data.currentCtc || '').replace(/[^\d.]/g, ''),
+      fixedCtc: String(data.fixedCtc || '').replace(/[^\d.]/g, ''),
+      variableCtc: String(data.variableCtc || '').replace(/[^\d.]/g, ''),
+      expectedCtc: String(data.expectedCtc || '').replace(/[^\d.]/g, ''),
+      hasEsops: Boolean(data.hasEsops),
+      currentlyWorking: typeof data.currentlyWorking === 'boolean' ? data.currentlyWorking : null,
+      noticePeriod: String(data.noticePeriod || '').trim(),
       domain: String(data.domain || '').trim() || inferDomain(data.headline || '', data.skills || []),
       summary: String(data.summary || '').trim(),
       hasText: true,
@@ -245,16 +265,28 @@ export function extractCandidateDetailsFromText(text = '') {
   const emailMatch = emailCandidateText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
   const email = emailMatch ? emailMatch[0].toLowerCase().replace(/^[.,;:]+|[.,;:]+$/g, '') : '';
 
-  // 2. Phone (supports +917878768899, +91 98765 43210, 10-digit Indian, spaced/hyphenated)
+  // 2. Primary & Alternate Phone (supports +917878768899, +91 98765 43210, 10-digit Indian, spaced/hyphenated)
   const phoneMatches = cleanText.match(/(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3,5}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4,5}/g) || [];
-  const phone = phoneMatches
-    .map(p => p.trim())
-    .find(p => {
-      const digits = p.replace(/\D/g, '');
-      // Skip pure date/year ranges like "2018-2023" or pin codes
-      if (/^(19|20)\d{2}[\s-](19|20)\d{2}$/.test(p)) return false;
-      return digits.length >= 10 && digits.length <= 13;
-    }) || '';
+  const validPhones = [];
+  const seenPhoneDigits = new Set();
+  for (const rawP of phoneMatches) {
+    const p = rawP.trim();
+    if (/^(19|20)\d{2}[\s-](19|20)\d{2}$/.test(p)) continue;
+    const digits = p.replace(/\D/g, '');
+    if (digits.length < 10 || digits.length > 13) continue;
+    const last10 = digits.slice(-10);
+    if (seenPhoneDigits.has(last10)) continue;
+    seenPhoneDigits.add(last10);
+    validPhones.push(p);
+  }
+  const phone = validPhones[0] || '';
+  const alternatePhone = validPhones[1] || '';
+
+  // 2b. 6-digit Indian Postal Pincode (avoid digits inside phone numbers)
+  let pincode = '';
+  const textWithoutPhones = validPhones.reduce((acc, p) => acc.replace(p, ' '), cleanText);
+  const pinMatch = textWithoutPhones.match(/(?:^|[\s,:-])([1-9]\d{5})(?=$|[\s,.)])/);
+  if (pinMatch) pincode = pinMatch[1];
 
   // 3. LinkedIn URL
   const linkedInMatch = cleanText.match(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[a-zA-Z0-9_-]+/i);
@@ -311,41 +343,71 @@ export function extractCandidateDetailsFromText(text = '') {
     }
   }
 
-  // 7. Years of Experience
+  // 7. Total Experience (Years + Months, excluding internships when explicit)
   let experience = '';
-  const expMatch = cleanText.match(/(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)(?:\s+of)?(?:\s+(?:total|work|relevant|professional|hands-on))?\s*(?:experience|exp)?/i);
-  if (expMatch) {
-    const n = parseFloat(expMatch[1]);
-    if (n >= 0 && n <= 40) {
-      experience = String(expMatch[1]);
+  let experienceMonths = '0';
+  const ymMatch = cleanText.match(/(\d{1,2})\s*(?:years?|yrs?|y)\s*(?:and\s*)?(\d{1,2})\s*(?:months?|mos?|m)\b/i);
+  if (ymMatch) {
+    const yrs = parseInt(ymMatch[1], 10);
+    const mos = parseInt(ymMatch[2], 10);
+    if (yrs >= 0 && yrs <= 40 && mos >= 0 && mos <= 11) {
+      experience = String(yrs);
+      experienceMonths = String(mos);
     }
   } else {
-    // Fallback: calculate from earliest employment year found alongside Present/Current
-    const yearMatches = cleanText.match(/\b(20\d{2}|199\d)\b/g);
-    if (yearMatches && /present|current|till date|now/i.test(cleanText)) {
-      const currentYear = new Date().getFullYear();
-      const nums = yearMatches.map(Number).filter(y => y >= 1995 && y <= currentYear);
-      // Exclude graduation years when experience dates exist by looking at experience section first
-      const expText = expIdx >= 0 ? lines.slice(expIdx, expIdx + 12).join(' ') : cleanText;
-      const expYears = (expText.match(/\b(20\d{2}|199\d)\b/g) || []).map(Number).filter(y => y >= 1995 && y <= currentYear);
-      const pool = expYears.length > 0 ? expYears : nums;
-      if (pool.length > 0) {
-        const diff = currentYear - Math.min(...pool);
-        if (diff >= 1 && diff <= 35) experience = String(diff);
+    const expMatch = cleanText.match(/(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)(?:\s+of)?(?:\s+(?:total|work|relevant|professional|hands-on))?\s*(?:experience|exp)?/i);
+    if (expMatch) {
+      const n = parseFloat(expMatch[1]);
+      if (n >= 0 && n <= 40) {
+        const yrs = Math.floor(n);
+        const fracMos = Math.round((n - yrs) * 10);
+        experience = String(yrs);
+        experienceMonths = fracMos > 0 && fracMos <= 11 ? String(fracMos) : '0';
+      }
+    } else {
+      // Fallback: compute years & months from earliest month-year or year alongside Present/Current
+      const monthMap = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+      const expText = expIdx >= 0 ? lines.slice(expIdx, expIdx + 14).join(' ') : cleanText;
+      const myMatches = [...expText.matchAll(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s,'-]*(\d{4})\b/gi)];
+      const now = new Date();
+      if (myMatches.length > 0 && /present|current|till date|now/i.test(cleanText)) {
+        const startDates = myMatches
+          .map(m => new Date(Number(m[2]), monthMap[m[1].slice(0, 3).toLowerCase()], 1))
+          .filter(d => d.getFullYear() >= 1995 && d <= now);
+        if (startDates.length > 0) {
+          const earliest = new Date(Math.min(...startDates.map(d => d.getTime())));
+          const totalMonths = Math.max(1, (now.getFullYear() - earliest.getFullYear()) * 12 + (now.getMonth() - earliest.getMonth()));
+          experience = String(Math.floor(totalMonths / 12));
+          experienceMonths = String(totalMonths % 12);
+        }
+      } else {
+        const yearMatches = cleanText.match(/\b(20\d{2}|199\d)\b/g);
+        if (yearMatches && /present|current|till date|now/i.test(cleanText)) {
+          const currentYear = now.getFullYear();
+          const nums = yearMatches.map(Number).filter(y => y >= 1995 && y <= currentYear);
+          const expYears = (expText.match(/\b(20\d{2}|199\d)\b/g) || []).map(Number).filter(y => y >= 1995 && y <= currentYear);
+          const pool = expYears.length > 0 ? expYears : nums;
+          if (pool.length > 0) {
+            const diff = currentYear - Math.min(...pool);
+            if (diff >= 1 && diff <= 35) experience = String(diff);
+          }
+        }
       }
     }
   }
 
-  // 8. Location
+  // 8. Location (clean city/state only — strip Remote/Hybrid)
   const foundLocs = [];
   for (const loc of LOCATION_KEYWORDS) {
+    if (/^(remote|hybrid|on-site)$/i.test(loc)) continue;
     const re = new RegExp(`\\b${escapeRegex(loc)}\\b`, 'i');
     if (re.test(cleanText) && !foundLocs.some(existing => existing.toLowerCase() === loc.toLowerCase())) {
       foundLocs.push(loc === 'Bangalore' ? 'Bengaluru' : loc);
     }
     if (foundLocs.length >= 2) break;
   }
-  const location = foundLocs.join(', ');
+  const cityState = foundLocs.join(', ');
+  const location = pincode ? (cityState ? `${pincode} ${cityState}` : pincode) : cityState;
 
   // 9. Skills
   const foundSkills = [];
@@ -363,6 +425,33 @@ export function extractCandidateDetailsFromText(text = '') {
   // 10. Domain (auto-inferred)
   const domain = inferDomain(headline, foundSkills);
 
+  // 10b. Optional Compensation details (only if explicitly mentioned in CV)
+  const normalizeRupees = (rawNum = '', unit = '') => {
+    const n = parseFloat(String(rawNum).replace(/,/g, ''));
+    if (!n || Number.isNaN(n)) return '';
+    if (/lpa|lac|lakh/i.test(unit)) return String(Math.round(n * 100000));
+    if (/cr|crore/i.test(unit)) return String(Math.round(n * 10000000));
+    if (/k/i.test(unit) && n < 500) return String(Math.round(n * 1000));
+    return String(Math.round(n));
+  };
+  const ctcMatch = cleanText.match(/(?:current\s*(?:ctc|salary|package)|ctc)\s*[:\-]?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(lpa|lakhs?|lacs?|cr|crore)?/i);
+  const currentCtc = ctcMatch ? normalizeRupees(ctcMatch[1], ctcMatch[2] || '') : '';
+  const fixedMatch = cleanText.match(/fixed\s*(?:ctc|salary|pay)?\s*[:\-]?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(lpa|lakhs?|lacs?|cr|crore)?/i);
+  const fixedCtc = fixedMatch ? normalizeRupees(fixedMatch[1], fixedMatch[2] || '') : '';
+  const varMatch = cleanText.match(/(?:variable|bonus)\s*(?:ctc|pay)?\s*[:\-]?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(lpa|lakhs?|lacs?|cr|crore)?/i);
+  const variableCtc = varMatch ? normalizeRupees(varMatch[1], varMatch[2] || '') : '';
+  const expCtcMatch = cleanText.match(/(?:expected|exp)\s*(?:ctc|salary|package)\s*[:\-]?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(lpa|lakhs?|lacs?|cr|crore)?/i);
+  const expectedCtc = expCtcMatch ? normalizeRupees(expCtcMatch[1], expCtcMatch[2] || '') : '';
+  const hasEsops = /\besops?\b|\bstock\s+options?\b/i.test(cleanText);
+  const currentlyWorking = /\b(present|currently\s+working|till\s+date|to\s+date)\b/i.test(cleanText);
+  let noticePeriod = '';
+  if (/\bimmediate(?:\s+joiner)?\b/i.test(cleanText)) noticePeriod = 'Immediate';
+  else if (/\b15\s*days?\b/i.test(cleanText)) noticePeriod = '15 Days';
+  else if (/\b30\s*days?\b|\b1\s*month\b/i.test(cleanText)) noticePeriod = '30 Days';
+  else if (/\b45\s*days?\b/i.test(cleanText)) noticePeriod = '45 Days';
+  else if (/\b60\s*days?\b|\b2\s*months?\b/i.test(cleanText)) noticePeriod = '60 Days';
+  else if (/\b90\s*days?\b|\b3\s*months?\b/i.test(cleanText)) noticePeriod = '90 Days';
+
   // 11. Concise summary snippet
   const summaryLine = lines.find(
     l => l.length > 45 && l.length < 360 && !/@/.test(l) && !/linkedin\.com|github\.com/i.test(l) && !l.toLowerCase().includes(name.toLowerCase())
@@ -372,12 +461,22 @@ export function extractCandidateDetailsFromText(text = '') {
     name,
     email,
     phone,
+    alternatePhone,
+    pincode,
     headline,
     currentCompany,
     experience,
+    experienceMonths,
     location,
     skills: foundSkills,
     linkedInUrl,
+    currentCtc,
+    fixedCtc,
+    variableCtc,
+    expectedCtc,
+    hasEsops,
+    currentlyWorking,
+    noticePeriod,
     domain,
     summary: summaryLine.replace(/^[•®*·\-–—\s]+/, '').trim()
   };

@@ -1,10 +1,9 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { api } from '../services/api';
+import { useAuth } from './AuthContext';
 import {
   INITIAL_JOBS,
-  INITIAL_CANDIDATES,
-  INITIAL_APPLICATIONS,
   INITIAL_LEADS,
   INITIAL_EPI_LEADERBOARD,
   INITIAL_TRANSACTIONS,
@@ -15,25 +14,38 @@ import {
 const DataContext = createContext(null);
 
 export function DataProvider({ children }) {
+  const { user } = useAuth();
   const [jobs, setJobs] = useState(() => getStoredData('jobs', INITIAL_JOBS));
-  const [candidates, setCandidates] = useState(() => getStoredData('candidates', INITIAL_CANDIDATES));
-  const [applications, setApplications] = useState(() => getStoredData('applications', INITIAL_APPLICATIONS));
+  // Strict per-worker isolation: NEVER initialize candidates or applications from shared seed data or unscoped localStorage
+  const [candidates, setCandidates] = useState([]);
+  const [applications, setApplications] = useState([]);
   const [leads, setLeads] = useState(() => getStoredData('leads', INITIAL_LEADS));
   const [leaderboard, setLeaderboard] = useState(() => getStoredData('leaderboard', INITIAL_EPI_LEADERBOARD));
   const [transactions, setTransactions] = useState(() => getStoredData('transactions', INITIAL_TRANSACTIONS));
   const [walletBalance, setWalletBalance] = useState(() => getStoredData('wallet_balance', 84500));
   const [toasts, setToasts] = useState([]);
 
-  // Sync state to local storage
+  // Clear legacy unscoped caches on boot
+  useEffect(() => {
+    try {
+      localStorage.removeItem('oryenza_data_applications');
+      localStorage.removeItem('oryenza_data_candidates');
+    } catch {}
+  }, []);
+
+  // Sync non-private reference state to local storage
   useEffect(() => { setStoredData('jobs', jobs); }, [jobs]);
-  useEffect(() => { setStoredData('candidates', candidates); }, [candidates]);
-  useEffect(() => { setStoredData('applications', applications); }, [applications]);
   useEffect(() => { setStoredData('leads', leads); }, [leads]);
   useEffect(() => { setStoredData('leaderboard', leaderboard); }, [leaderboard]);
   useEffect(() => { setStoredData('transactions', transactions); }, [transactions]);
   useEffect(() => { setStoredData('wallet_balance', walletBalance); }, [walletBalance]);
 
   const refreshCandidates = async () => {
+    const token = localStorage.getItem('oryenza_auth_token');
+    if (!token) {
+      setCandidates([]);
+      return;
+    }
     try {
       const res = await api.getCandidates();
       if (res.success && Array.isArray(res.candidates)) {
@@ -41,29 +53,62 @@ export function DataProvider({ children }) {
       }
     } catch (err) {
       console.warn('Could not refresh candidates:', err.message);
+      setCandidates([]);
     }
   };
 
-  // Initial load from Backend API
+  const refreshApplications = async () => {
+    const token = localStorage.getItem('oryenza_auth_token');
+    if (!token) {
+      setApplications([]);
+      return;
+    }
+    try {
+      const res = await api.getApplications();
+      if (res.success && Array.isArray(res.applications)) {
+        setApplications(res.applications);
+      }
+    } catch (err) {
+      console.warn('Could not refresh applications:', err.message);
+      setApplications([]);
+    }
+  };
+
+  // Load/reload backend data whenever the signed-in worker changes (login, logout, account switch)
   useEffect(() => {
+    let cancelled = false;
     async function loadBackendData() {
+      const hasPartnerToken = Boolean(localStorage.getItem('oryenza_auth_token'));
+      if (!user || !hasPartnerToken) {
+        if (!cancelled) {
+          setApplications([]);
+          setCandidates([]);
+        }
+      }
+
       try {
-        const [jobsRes, candsRes, appsRes, leadsRes, moneyRes] = await Promise.allSettled([
+        const requests = [
           api.getJobs(),
-          api.getCandidates(),
-          api.getApplications(),
+          hasPartnerToken && user ? api.getCandidates() : Promise.resolve({ success: true, candidates: [] }),
+          hasPartnerToken && user ? api.getApplications() : Promise.resolve({ success: true, applications: [] }),
           api.getLeads(),
           api.getMoneySummary()
-        ]);
+        ];
+        const [jobsRes, candsRes, appsRes, leadsRes, moneyRes] = await Promise.allSettled(requests);
+        if (cancelled) return;
 
         if (jobsRes.status === 'fulfilled' && jobsRes.value.jobs?.length > 0) {
           setJobs(jobsRes.value.jobs);
         }
         if (candsRes.status === 'fulfilled' && Array.isArray(candsRes.value.candidates)) {
           setCandidates(candsRes.value.candidates);
+        } else if (!hasPartnerToken || !user) {
+          setCandidates([]);
         }
-        if (appsRes.status === 'fulfilled' && appsRes.value.applications?.length > 0) {
+        if (appsRes.status === 'fulfilled' && Array.isArray(appsRes.value.applications)) {
           setApplications(appsRes.value.applications);
+        } else if (!hasPartnerToken || !user) {
+          setApplications([]);
         }
         if (leadsRes.status === 'fulfilled' && leadsRes.value.leads?.length > 0) {
           setLeads(leadsRes.value.leads);
@@ -79,7 +124,8 @@ export function DataProvider({ children }) {
     }
 
     loadBackendData();
-  }, []);
+    return () => { cancelled = true; };
+  }, [user?.id]);
 
   const addToast = (message, type = 'success') => {
     const id = Date.now() + Math.random();
@@ -112,7 +158,11 @@ export function DataProvider({ children }) {
         stage: 'Recruiter Screening',
         round: 'Initial Review',
         tatDays: 1,
-        appliedBy: 'Renish Gangani',
+        appliedBy: user?.name || 'Employee',
+        appliedByYou: true,
+        submittedByUserId: user?.id ? String(user.id) : '',
+        submittedByEmail: user?.email || '',
+        submittedByName: user?.name || '',
         epiStatus: 'Eligible for ₹1,000 on R1',
         ...candidateData
       };
@@ -122,6 +172,18 @@ export function DataProvider({ children }) {
     refreshCandidates();
     addToast(`Candidate ${candidateData.candidateName} submitted successfully for ${candidateData.jobTitle}!`, 'success');
     return createdApp;
+  };
+
+  // Re-submit an Oryenza-rejected application for Oryenza Screening
+  const reviewAgainApplication = async (appId, formData) => {
+    const res = await api.reviewAgainApplication(appId, formData);
+    if (res.success && res.application) {
+      setApplications(prev => prev.map(a => (String(a.id) === String(appId) ? res.application : a)));
+      refreshCandidates();
+      addToast(res.message || 'Application re-submitted for Oryenza Screening!', 'success');
+      return res.application;
+    }
+    throw new Error(res.error || 'Could not re-submit application.');
   };
 
   // Update Application Stage
@@ -258,6 +320,7 @@ export function DataProvider({ children }) {
       candidates,
       setCandidates,
       refreshCandidates,
+      refreshApplications,
       applications,
       leads,
       leaderboard,
@@ -267,6 +330,7 @@ export function DataProvider({ children }) {
       addToast,
       removeToast,
       submitCandidate,
+      reviewAgainApplication,
       updateApplicationStage,
       referClientLead,
       requestPayout
