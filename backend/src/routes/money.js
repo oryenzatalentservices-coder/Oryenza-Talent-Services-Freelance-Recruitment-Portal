@@ -9,7 +9,7 @@ router.get('/summary', (req, res) => {
   const user = db.users[0] || {};
   res.json({
     success: true,
-    walletBalance: user.walletBalance || 84500,
+    walletBalance: Number(user.walletBalance) || 0,
     leaderboard: db.leaderboard || [],
     transactions: db.transactions || [],
     epiRates: {

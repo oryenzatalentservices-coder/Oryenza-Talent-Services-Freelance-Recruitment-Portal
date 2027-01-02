@@ -207,7 +207,7 @@ export default function AdminLayout() {
     : 0;
 
   return (
-    <div className="min-h-screen bg-[#f4f6fa] flex font-sans">
+    <div className="min-h-screen app-canvas flex font-sans">
       {/* Desktop spacer */}
       <div
         aria-hidden="true"
@@ -286,7 +286,7 @@ export default function AdminLayout() {
         <div
           data-lenis-prevent
           data-lenis-prevent-wheel
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-3 px-2.5 space-y-4"
+          className="sidebar-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain py-3 px-2.5 space-y-4"
         >
           {NAV_GROUPS.map((group) => (
             <div key={group.title} className="space-y-1">

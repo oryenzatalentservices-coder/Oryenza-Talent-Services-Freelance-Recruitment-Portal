@@ -161,6 +161,7 @@ async function syncFromMySql() {
         preferredRoles: safeJsonParse(u.preferred_roles, []),
         summary: u.summary,
         avatar: u.avatar,
+        coverImage: u.cover_image || '',
         kycVerified: true,
         bankDetails: {
           accountName: u.name,
@@ -170,7 +171,7 @@ async function syncFromMySql() {
           upiId: "renishgangani@okhdfcbank",
           pan: "ABCDE1234F"
         },
-        walletBalance: u.wallet_balance || 84500
+        walletBalance: Number(u.wallet_balance) || 0
       })),
       jobs: jobRows.map(j => {
         const key = String(j.id);
@@ -439,9 +440,9 @@ export async function persistUser(user) {
   if (!pool || !isMySqlConnected) return;
   try {
     await pool.query(
-      `INSERT INTO users (id, email, password_hash, name, role, phone, yoe, freelance_yoe, location, specializations, preferred_roles, summary, avatar, wallet_balance)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role), phone = VALUES(phone), location = VALUES(location), specializations = VALUES(specializations), preferred_roles = VALUES(preferred_roles), summary = VALUES(summary), wallet_balance = VALUES(wallet_balance)`,
+      `INSERT INTO users (id, email, password_hash, name, role, phone, yoe, freelance_yoe, location, specializations, preferred_roles, summary, avatar, cover_image, wallet_balance)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE email = VALUES(email), password_hash = VALUES(password_hash), name = VALUES(name), role = VALUES(role), phone = VALUES(phone), yoe = VALUES(yoe), freelance_yoe = VALUES(freelance_yoe), location = VALUES(location), specializations = VALUES(specializations), preferred_roles = VALUES(preferred_roles), summary = VALUES(summary), avatar = VALUES(avatar), cover_image = VALUES(cover_image), wallet_balance = VALUES(wallet_balance)`,
       [
         String(user.id),
         user.email,
@@ -456,6 +457,7 @@ export async function persistUser(user) {
         JSON.stringify(user.preferredRoles || []),
         user.summary || '',
         user.avatar || '',
+        user.coverImage || '',
         Number(user.walletBalance) || 0
       ]
     );

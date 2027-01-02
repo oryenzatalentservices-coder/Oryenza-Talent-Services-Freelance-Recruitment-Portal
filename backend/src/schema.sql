@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `preferred_roles` JSON,
   `summary` TEXT,
   `avatar` VARCHAR(500),
+  `cover_image` VARCHAR(500),
   `wallet_balance` INT DEFAULT 84500,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
@@ -89,7 +90,7 @@ CREATE TABLE IF NOT EXISTS `applications` (
   `candidate_phone` VARCHAR(50),
   `candidate_level` VARCHAR(50) DEFAULT 'Senior / L4',
   `applied_by_you` BOOLEAN DEFAULT TRUE,
-  `submitted_by_user_id` VARCHAR(64) NULL,
+   `submitted_by_user_id` VARCHAR(64) NULL,
   `submitted_by_email` VARCHAR(255) NULL,
   `submitted_by_name` VARCHAR(255) NULL,
   `job_id` INT NOT NULL,

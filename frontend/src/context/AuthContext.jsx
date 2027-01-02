@@ -88,8 +88,48 @@ export function AuthProvider({ children }) {
     return updated;
   };
 
+  const uploadAvatar = async (file) => {
+    const res = await api.uploadAvatar(file);
+    if (res.success && res.user) {
+      setUser(res.user);
+      return res;
+    }
+    throw new Error(res.error || 'Could not upload profile photo.');
+  };
+
+  const uploadCover = async (file) => {
+    const res = await api.uploadCover(file);
+    if (res.success && res.user) {
+      setUser(res.user);
+      return res;
+    }
+    throw new Error(res.error || 'Could not upload background image.');
+  };
+
+  const changeEmail = async (newEmail, currentPassword) => {
+    const res = await api.changeEmail(newEmail, currentPassword);
+    if (res.success && res.user && res.token) {
+      localStorage.setItem('oryenza_auth_token', res.token);
+      localStorage.setItem('oryenza_auth_user', JSON.stringify(res.user));
+      setUser(res.user);
+      return res;
+    }
+    throw new Error(res.error || 'Could not update email address.');
+  };
+
+  const verifyChangeEmailOtp = async (otp) => {
+    const res = await api.verifyChangeEmailOtp(otp);
+    if (res.success && res.user && res.token) {
+      localStorage.setItem('oryenza_auth_token', res.token);
+      localStorage.setItem('oryenza_auth_user', JSON.stringify(res.user));
+      setUser(res.user);
+      return res;
+    }
+    throw new Error(res.error || 'Could not verify code.');
+  };
+
   return (
-    <AuthContext.Provider value={{ user, adminUser, login, logout, adminLogout, updateProfile, csrfToken }}>
+    <AuthContext.Provider value={{ user, adminUser, login, logout, adminLogout, updateProfile, uploadAvatar, uploadCover, changeEmail, verifyChangeEmailOtp, csrfToken }}>
       {children}
     </AuthContext.Provider>
   );

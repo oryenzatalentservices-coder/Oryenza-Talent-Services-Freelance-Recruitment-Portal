@@ -794,7 +794,7 @@ export default function Applications() {
             data-lenis-prevent
             data-lenis-prevent-wheel
             data-lenis-prevent-touch
-            className="w-full lg:w-[278px] shrink-0 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:sticky lg:top-0 lg:self-start lg:h-[calc(100vh-128px)] overflow-hidden overscroll-contain"
+            className="w-full lg:w-[278px] shrink-0 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:sticky lg:top-0 lg:self-start lg:h-[calc(100vh-64px)] overflow-hidden overscroll-contain"
           >
             {/* Sidebar Header */}
             <div className="p-4 border-b border-slate-100 space-y-3 shrink-0">

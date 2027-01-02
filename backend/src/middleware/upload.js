@@ -81,3 +81,52 @@ export const uploadReviewAssets = multer({
   { name: 'resume', maxCount: 1 },
   { name: 'portfolioFiles', maxCount: 5 }
 ]);
+
+const AVATAR_DIR = path.join(__dirname, '../../uploads/avatars');
+if (!fs.existsSync(AVATAR_DIR)) {
+  fs.mkdirSync(AVATAR_DIR, { recursive: true });
+}
+
+const avatarStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, AVATAR_DIR),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
+    const uid = String(req.user?.id || 'user').replace(/[^a-zA-Z0-9_-]/g, '');
+    cb(null, `avatar-${uid}-${Date.now()}${ext}`);
+  }
+});
+
+const avatarFileFilter = (req, file, cb) => {
+  const allowed = ['.png', '.jpg', '.jpeg', '.webp'];
+  const ext = path.extname(file.originalname).toLowerCase();
+  if (!allowed.includes(ext)) {
+    return cb(new Error('Only PNG, JPG, JPEG, or WEBP images are allowed for profile photos.'), false);
+  }
+  cb(null, true);
+};
+
+export const uploadAvatar = multer({
+  storage: avatarStorage,
+  limits: { fileSize: 4 * 1024 * 1024 }, // 4MB
+  fileFilter: avatarFileFilter
+});
+
+const COVER_DIR = path.join(__dirname, '../../uploads/covers');
+if (!fs.existsSync(COVER_DIR)) {
+  fs.mkdirSync(COVER_DIR, { recursive: true });
+}
+
+const coverStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, COVER_DIR),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
+    const uid = String(req.user?.id || 'user').replace(/[^a-zA-Z0-9_-]/g, '');
+    cb(null, `cover-${uid}-${Date.now()}${ext}`);
+  }
+});
+
+export const uploadCover = multer({
+  storage: coverStorage,
+  limits: { fileSize: 6 * 1024 * 1024 }, // 6MB
+  fileFilter: avatarFileFilter
+});

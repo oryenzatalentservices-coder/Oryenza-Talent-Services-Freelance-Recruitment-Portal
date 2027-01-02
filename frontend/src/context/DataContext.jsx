@@ -6,7 +6,6 @@ import {
   INITIAL_JOBS,
   INITIAL_LEADS,
   INITIAL_EPI_LEADERBOARD,
-  INITIAL_TRANSACTIONS,
   getStoredData,
   setStoredData
 } from '../data/mockData';
@@ -21,15 +20,17 @@ export function DataProvider({ children }) {
   const [applications, setApplications] = useState([]);
   const [leads, setLeads] = useState(() => getStoredData('leads', INITIAL_LEADS));
   const [leaderboard, setLeaderboard] = useState(() => getStoredData('leaderboard', INITIAL_EPI_LEADERBOARD));
-  const [transactions, setTransactions] = useState(() => getStoredData('transactions', INITIAL_TRANSACTIONS));
-  const [walletBalance, setWalletBalance] = useState(() => getStoredData('wallet_balance', 84500));
+  const [transactions, setTransactions] = useState([]);
+  const [walletBalance, setWalletBalance] = useState(0);
   const [toasts, setToasts] = useState([]);
 
-  // Clear legacy unscoped caches on boot
+  // Clear legacy unscoped/seed caches on boot
   useEffect(() => {
     try {
       localStorage.removeItem('oryenza_data_applications');
       localStorage.removeItem('oryenza_data_candidates');
+      localStorage.removeItem('oryenza_data_transactions');
+      localStorage.removeItem('oryenza_data_wallet_balance');
     } catch {}
   }, []);
 
@@ -37,8 +38,6 @@ export function DataProvider({ children }) {
   useEffect(() => { setStoredData('jobs', jobs); }, [jobs]);
   useEffect(() => { setStoredData('leads', leads); }, [leads]);
   useEffect(() => { setStoredData('leaderboard', leaderboard); }, [leaderboard]);
-  useEffect(() => { setStoredData('transactions', transactions); }, [transactions]);
-  useEffect(() => { setStoredData('wallet_balance', walletBalance); }, [walletBalance]);
 
   const refreshCandidates = async () => {
     const token = localStorage.getItem('oryenza_auth_token');
@@ -114,9 +113,9 @@ export function DataProvider({ children }) {
           setLeads(leadsRes.value.leads);
         }
         if (moneyRes.status === 'fulfilled' && moneyRes.value.walletBalance !== undefined) {
-          setWalletBalance(moneyRes.value.walletBalance);
-          if (moneyRes.value.leaderboard?.length > 0) setLeaderboard(moneyRes.value.leaderboard);
-          if (moneyRes.value.transactions?.length > 0) setTransactions(moneyRes.value.transactions);
+          setWalletBalance(Number(moneyRes.value.walletBalance) || 0);
+          if (Array.isArray(moneyRes.value.leaderboard)) setLeaderboard(moneyRes.value.leaderboard);
+          if (Array.isArray(moneyRes.value.transactions)) setTransactions(moneyRes.value.transactions);
         }
       } catch (err) {
         console.warn("Backend sync running with persistent storage:", err.message);

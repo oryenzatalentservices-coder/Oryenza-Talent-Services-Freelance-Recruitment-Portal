@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from '../components/common/Sidebar';
-import DashboardNavbar from '../components/common/DashboardNavbar';
 import ReferClientModal from '../components/modals/ReferClientModal';
 import PayoutModal from '../components/modals/PayoutModal';
 
@@ -11,18 +10,12 @@ export default function DashboardLayout() {
   const [isPayoutModalOpen, setIsPayoutModalOpen] = useState(false);
 
   return (
-    <div className="h-screen overflow-hidden bg-[#f8f9fb] flex">
+    <div className="h-screen overflow-hidden app-canvas flex font-sans">
       {/* Auto-hover Sidebar */}
       <Sidebar pinned={pinned} setPinned={setPinned} />
 
       {/* Main Container */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Top Navbar */}
-        <DashboardNavbar
-          onOpenReferModal={() => setIsReferModalOpen(true)}
-          onOpenPayoutModal={() => setIsPayoutModalOpen(true)}
-        />
-
         {/* Independent Scrollable Page Content */}
         <main
           data-lenis-prevent

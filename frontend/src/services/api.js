@@ -80,12 +80,67 @@ export const api = {
     body: JSON.stringify(profileData)
   }),
 
+  uploadAvatar: (file) => {
+    const form = new FormData();
+    form.append('avatar', file);
+    return request('/auth/avatar', {
+      method: 'POST',
+      body: form
+    });
+  },
+
+  uploadCover: (file) => {
+    const form = new FormData();
+    form.append('cover', file);
+    return request('/auth/cover', {
+      method: 'POST',
+      body: form
+    });
+  },
+
   updateBank: (bankDetails) => request('/auth/bank', {
     method: 'PUT',
     body: JSON.stringify({ bankDetails })
   }),
 
   toggle2FA: () => request('/auth/toggle-2fa', { method: 'POST' }),
+
+  changeEmail: (newEmail, currentPassword) => request('/auth/change-email', {
+    method: 'PUT',
+    body: JSON.stringify({ newEmail, currentPassword })
+  }),
+
+  requestChangeEmailOtp: (newEmail, currentPassword) => request('/auth/change-email/request-otp', {
+    method: 'POST',
+    body: JSON.stringify({ newEmail, currentPassword })
+  }),
+
+  verifyChangeEmailOtp: (otp) => request('/auth/change-email/verify-otp', {
+    method: 'POST',
+    body: JSON.stringify({ otp })
+  }),
+
+  requestForgotPasswordOtp: (email) => request('/auth/forgot-password/request-otp', {
+    method: 'POST',
+    body: JSON.stringify({ email })
+  }),
+
+  verifyForgotPasswordOtp: (email, otp, newPassword) => request('/auth/forgot-password/verify-otp', {
+    method: 'POST',
+    body: JSON.stringify({ email, otp, newPassword })
+  }),
+
+  changePassword: (currentPassword, newPassword) => request('/auth/change-password', {
+    method: 'PUT',
+    body: JSON.stringify({ currentPassword, newPassword })
+  }),
+
+  requestPasswordReset: () => request('/auth/forgot-password', { method: 'POST' }),
+
+  deleteAccount: (currentPassword, confirmation) => request('/auth/account', {
+    method: 'DELETE',
+    body: JSON.stringify({ currentPassword, confirmation })
+  }),
 
   // Jobs
   getJobs: (params = {}) => {

@@ -338,7 +338,7 @@ export default function JobsFeed() {
             data-lenis-prevent
             data-lenis-prevent-wheel
             data-lenis-prevent-touch
-            className="w-full lg:w-[290px] shrink-0 bg-white rounded-2xl border border-slate-200 shadow-xs lg:sticky lg:top-0 lg:self-start lg:h-[calc(100vh-128px)] flex flex-col overflow-hidden overscroll-contain"
+            className="w-full lg:w-[290px] shrink-0 bg-white rounded-2xl border border-slate-200 shadow-xs lg:sticky lg:top-0 lg:self-start lg:h-[calc(100vh-64px)] flex flex-col overflow-hidden overscroll-contain"
           >
             {/* Panel Header */}
             <div className="px-5 pt-5 pb-4 space-y-3 border-b border-slate-100 shrink-0">
